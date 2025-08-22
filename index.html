@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Build-App – Layers + Mask + Export</title>
+
+<!-- =========================================================
+=  STYLES (CSS)
+=  - Colorful UI, minimal text, buttons/toggles, slider, overlays
+========================================================== -->
+<style>
+  :root{
+    --ink:#101216;
+    --panel:#ffffffee;
+    --frame-w: min(92vw, 1100px);
+    --frame-h: min(62vw, 680px);
+
+    /* Palette */
+    --pink:#ff7ab6; --violet:#8b5cf6; --cyan:#22d3ee; --green:#34d399;
+    --amber:#f59e0b; --rose:#fb7185; --blue:#60a5fa; --lime:#84cc16;
+    --brightred:#ff2040;
+  }
+
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; padding:20px;
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+    color:var(--ink);
+    background:
+      radial-gradient(1200px 600px at 20% 0%, #fde68a 0%, #fca5a5 35%, transparent 40%),
+      radial-gradient(900px 900px at 100% 0%, #93c5fd 0%, transparent 40%),
+      radial-gradient(1000px 800px at 0% 100%, #86efac 0%, transparent 45%),
+      linear-gradient(180deg, #fff, #fdf2f8 60%, #eff6ff 100%);
+  }
+
+  .app{ margin:0 auto; max-width:1200px; display:grid; gap:16px; }
+
+  .frame-wrap{
+    background:linear-gradient(135deg, #ffffff, #f5f3ff 30%, #ecfeff 60%, #fef3c7 100%);
+    border:2px solid #e2e8f0; border-radius:18px;
+    box-shadow: 0 12px 36px rgba(31,41,55,.15), inset 0 0 0 1px rgba(255,255,255,.7);
+    overflow:hidden;
+  }
+  .frame{ position:relative; width:var(--frame-w); height:var(--frame-h); margin:0 auto; cursor:pointer; }
+
+  canvas#stage{
+    width:100%; height:100%; display:block;
+    border-bottom:2px solid #e2e8f0;
+    /* The background (static white) is painted in JS to ensure export parity */
+    background: transparent;
+  }
+
+  /* Onboarding overlay + progress */
+  .overlay{ position:absolute; inset:0; display:grid; place-items:center; pointer-events:none; }
+  .overlay .bubble{
+    background:linear-gradient(180deg, #ffffffdd, #fff9);
+    border:2px solid #e5e7eb; padding:18px 20px; border-radius:14px; text-align:center;
+    box-shadow: 0 10px 24px rgba(0,0,0,.08); font-weight:800;
+  }
+
+  /* Progress bar while loading images */
+  .progress{
+    position:absolute;
+    bottom:18px; left:50%; transform:translateX(-50%);
+    width:min(70%,560px); height:14px; border-radius:999px;
+    background:#e5e7eb;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.08);
+    display:none; align-items:center; padding:2px;
+  }
+  .progress .bar{
+    height:100%; width:0%; border-radius:999px;
+    background:linear-gradient(90deg,#22d3ee,#8b5cf6,#fb7185);
+    transition:width .2s ease;
+  }
+  .progress .pct{
+    margin-left:8px; font-size:12px; font-weight:800; color:#111827;
+  }
+  .progress.show{ display:flex; }
+
+  /* Export overlay spinner */
+  .export-overlay{
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(255,255,255,.6); backdrop-filter: blur(2px);
+  }
+  .export-overlay.show{ display:flex; }
+  .spinner{
+    width:56px; height:56px; border-radius:50%;
+    border:6px solid rgba(0,0,0,.15); border-top-color:#8b5cf6;
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin{ to{ transform:rotate(360deg) } }
+
+  .controls{
+    display:grid; gap:12px; background:var(--panel); border:2px solid #e2e8f0;
+    padding:14px; border-radius:16px; box-shadow: 0 12px 24px rgba(31,41,55,.12);
+  }
+  .row{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+  .left, .right{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+
+  .btn{
+    appearance:none; border:2px solid transparent; color:#0b1220;
+    padding:10px 14px; border-radius:14px; font-weight:800; letter-spacing:.2px; cursor:pointer;
+    transition: transform .06s ease, filter .15s ease, opacity .2s ease, box-shadow .2s ease;
+    background: linear-gradient(135deg, #fff, #fff);
+    box-shadow: 0 6px 14px rgba(0,0,0,.08), inset 0 0 0 1px rgba(0,0,0,.05);
+  }
+  .btn:hover{ filter:brightness(1.05); box-shadow: 0 8px 20px rgba(0,0,0,.12) }
+  .btn:active{ transform: translateY(1px) }
+  .btn:disabled{ opacity:.5; cursor:not-allowed; transform:none }
+
+  .primary{ background:linear-gradient(135deg, var(--pink), var(--violet)); color:white }
+  .candy{ background:linear-gradient(135deg, var(--cyan), var(--amber)); color:white }
+  .alt{ background:linear-gradient(135deg, var(--blue), var(--rose)); color:white }
+  .good{ background:linear-gradient(135deg, var(--green), #22c55e); color:white }
+
+  /* Bright red "starry" buttons for RANDOM & CHAOS */
+  .redstar{
+    color:#fff;
+    background:
+      radial-gradient(circle at 20% 30%, rgba(255,255,255,.45) 0 2px, transparent 2px) repeat,
+      radial-gradient(circle at 70% 60%, rgba(255,255,255,.35) 0 2px, transparent 2px) repeat,
+      linear-gradient(135deg, #ff3355, var(--brightred));
+    background-size: 18px 18px, 22px 22px, auto;
+    text-shadow: 0 1px 0 rgba(0,0,0,.2);
+    border-color:#ff7a8f;
+    box-shadow: 0 8px 20px rgba(255,32,64,.35), inset 0 0 0 1px rgba(255,255,255,.2);
+  }
+  .redstar::before{ content:"★ "; }
+
+  /* DANCE toggle visual */
+  .dance[aria-pressed="true"]{
+    box-shadow: 0 0 0 3px rgba(34,211,238,.35), 0 8px 20px rgba(34,211,238,.25);
+    filter:brightness(1.08);
+  }
+
+  /* Mask toggles */
+  .toggle{
+    border:2px solid #e5e7eb; background:linear-gradient(135deg, #fef3c7, #fce7f3);
+  }
+  .toggle[aria-pressed="true"]{
+    border-color:#a78bfa; box-shadow: inset 0 0 0 2px rgba(167,139,250,.45);
+    background:linear-gradient(135deg, #d8b4fe, #a78bfa); color:white;
+  }
+
+  /* Depth slider (range doubled to 0–400; same visual size) */
+  input[type="range"]{
+    -webkit-appearance:none; width:210px; height:12px; border-radius:999px;
+    background:linear-gradient(90deg,#f472b6 0%,#8b5cf6 20%,#22d3ee 40%,#34d399 60%,#f59e0b 80%,#fb7185 100%);
+    outline:none; box-shadow: inset 0 0 0 2px rgba(0,0,0,.05);
+  }
+  input[type="range"]::-webkit-slider-thumb{
+    -webkit-appearance:none; appearance:none; width:22px; height:22px; border-radius:50%;
+    background:white; border:3px solid #8b5cf6; cursor:pointer; box-shadow: 0 4px 10px rgba(0,0,0,.15);
+  }
+
+  /* Reset button */
+  .reset{
+    background:#fff; color:#111; border:1px solid #111;
+  }
+
+  input[type=file]{ display:none }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- =========================================================
+  =  APP MARKUP (HTML)
+  ========================================================== -->
+  <div class="frame-wrap">
+    <div id="frame" class="frame" aria-label="Click the frame to load JPEG images">
+      <canvas id="stage"></canvas>
+
+      <!-- Minimal overlay text -->
+      <div id="overlay" class="overlay">
+        <div class="bubble">Click the frame to load JPEG images</div>
+
+        <!-- Loading progress bar (shown during import) -->
+        <div id="loadProgress" class="progress" aria-live="polite" aria-hidden="true">
+          <div class="bar" id="loadBar"></div>
+          <span class="pct" id="loadPct">0%</span>
+        </div>
+      </div>
+
+      <!-- Export spinner overlay -->
+      <div id="exportOverlay" class="export-overlay" aria-hidden="true">
+        <div class="spinner" title="Exporting…"></div>
+      </div>
+
+      <input id="fileInput" type="file" accept="image/jpeg,image/jpg" multiple />
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="row">
+      <div class="left">
+        <button id="btnGo" class="btn primary" disabled>GO</button>
+        <button id="btnSpread" class="btn candy" disabled>Spread</button>
+        <button id="btnTight" class="btn alt" disabled>Tight</button>
+        <button id="btnPerspective" class="btn" disabled>Perspective</button>
+        <button id="btnRandom" class="btn redstar" disabled>Random</button>
+        <button id="btnChaos" class="btn redstar" disabled>Chaos</button>
+        <button id="btnDance" class="btn candy dance" aria-pressed="false" disabled>DANCE</button>
+      </div>
+      <div class="right">
+        <!-- doubled range: 0..400 -->
+        <input id="depthSlider" type="range" min="0" max="400" value="100" />
+        <button id="btnExport" class="btn good" disabled>Export</button>
+        <button id="btnReset" class="btn reset" disabled>Reset</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="left" id="maskToggles"><!-- mask toggles injected here --></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- =========================================================
+=  SCRIPT (JS)
+=  - State, UI wiring, drawing, masks, export, loaders
+========================================================== -->
+<script>
+(function(){
+  "use strict";
+
+  /* ---------------- CONFIG & CONSTANTS ---------------- */
+  const MIN_POLY_SIDES = 5;
+  const MAX_POLY_SIDES = 12;
+  const MASK_KINDS = ['square','rectangle','polygon','triangle','star','circle','oval','heart','flower'];
+
+  /* ---------------- STATE MODEL ---------------- */
+  const state = {
+    dpr: Math.max(1, Math.min(window.devicePixelRatio || 1, 3)),
+    frame: { w: 0, h: 0 },
+    bgColor: '#ffffff',  // static background (bottom-most layer)
+    images: /** @type {Array<{img:HTMLImageElement,w:number,h:number}>} */([]),
+    layers: /** @type {Array<{
+      imageIndex:number,
+      scale:number,
+      offsetX:number, offsetY:number,
+      rotation:number,
+      vx:number, vy:number,            // dance velocities for images
+      mask:null | Mask
+    }>} */([]),
+    nextClipIndex: 0,
+    depthIntensity: 1.0,               // 0..4 (bottom gets full, top gets 0)
+    hasLoaded: false,
+
+    // Mask type toggles: default ONLY square=true
+    allow: {
+      square:true, rectangle:false, polygon:false, triangle:false,
+      star:false, circle:false, oval:false, heart:false, flower:false
+    },
+
+    // DANCE
+    dancing:false,
+    lastTs:0,
+
+    // Baseline snapshot for Reset
+    baseline:null
+  };
+
+  /** @typedef {{
+      kind: 'circle'|'oval'|'square'|'rectangle'|'triangle'|'polygon'|'star'|'heart'|'flower',
+      cx:number, cy:number, rotation?:number, extraScale:number,
+      vx?:number, vy?:number, // dance velocities
+      baseR?:number, r?:number,
+      baseRx?:number, baseRy?:number, rx?:number, ry?:number,
+      baseS?:number, s?:number,
+      baseW?:number, baseH?:number, w?:number, h?:number,
+      baseRadius?:number, radius?:number, sides?:number,
+      points?:number, innerRatio?:number,
+      petals?:number
+    }} Mask */
+
+  /* ---------------- DOM ---------------- */
+  const frameEl = document.getElementById('frame');
+  const canvas  = document.getElementById('stage');
+  const ctx     = canvas.getContext('2d');
+  const overlayEl = document.getElementById('overlay');
+  const exportOverlay = document.getElementById('exportOverlay');
+  const inputEl = document.getElementById('fileInput');
+
+  const btnGo = document.getElementById('btnGo');
+  const btnSpread = document.getElementById('btnSpread');
+  const btnTight = document.getElementById('btnTight');
+  const btnPerspective = document.getElementById('btnPerspective');
+  const btnRandom = document.getElementById('btnRandom');
+  const btnChaos = document.getElementById('btnChaos');
+  const btnDance = document.getElementById('btnDance');
+  const btnExport = document.getElementById('btnExport');
+  const btnReset = document.getElementById('btnReset');
+
+  const depthSlider = document.getElementById('depthSlider');
+  const maskTogglesWrap = document.getElementById('maskToggles');
+
+  // Progress bar refs
+  const loadProgress = document.getElementById('loadProgress');
+  const loadBar = document.getElementById('loadBar');
+  const loadPct = document.getElementById('loadPct');
+
+  /* ---------------- INIT ---------------- */
+  function resizeCanvasToFrame(){
+    const rect = frameEl.getBoundingClientRect();
+    state.frame.w = Math.max(200, Math.floor(rect.width));
+    state.frame.h = Math.max(200, Math.floor(rect.height));
+    const dpr = state.dpr;
+    canvas.width  = Math.floor(state.frame.w * dpr);
+    canvas.height = Math.floor(state.frame.h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+  window.addEventListener('resize', () => {
+    state.dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 3));
+    resizeCanvasToFrame();
+  });
+
+  frameEl.addEventListener('click', () => inputEl.click());
+
+  // Build mask toggles (reflect current state.allow)
+  function buildMaskToggles(){
+    maskTogglesWrap.innerHTML = '';
+    MASK_KINDS.forEach(kind => {
+      const btn = document.createElement('button');
+      btn.className = 'btn toggle';
+      btn.textContent = capitalize(kind);
+      btn.setAttribute('aria-pressed', String(!!state.allow[kind]));
+      btn.dataset.kind = kind;
+      btn.addEventListener('click', () => {
+        const cur = btn.getAttribute('aria-pressed') === 'true';
+        const nxt = !cur;
+        btn.setAttribute('aria-pressed', String(nxt));
+        state.allow[kind] = nxt;
+        updateUiAvailability();
+      });
+      btn.disabled = !state.hasLoaded;
+      maskTogglesWrap.appendChild(btn);
+    });
+  }
+
+  // File load with progress
+  inputEl.addEventListener('change', async () => {
+    const files = Array.from(inputEl.files || []).filter(f => /jpe?g$/i.test(f.name) || /image\/jpeg/i.test(f.type));
+    if(!files.length){ return; }
+
+    const loaded = await loadImagesWithProgress(files);
+    initLayersFromImages(loaded);
+    state.hasLoaded = true;
+    state.nextClipIndex = 0;
+    state.depthIntensity = 1.0;
+    depthSlider.value = String(100);
+
+    // Baseline snapshot (post-import)
+    captureBaseline();
+
+    // Enable toggles
+    [...maskTogglesWrap.querySelectorAll('button')].forEach(b => b.disabled = false);
+    updateUiAvailability();
+    draw();
+  });
+
+  // GO (create mask on next layer)
+  btnGo.addEventListener('click', () => {
+    if(!state.layers.length) return;
+    const allowed = allowedKinds();
+    if(!allowed.length) return;
+
+    const idx = state.nextClipIndex % state.layers.length;
+    const L = state.layers[idx];
+
+    L.mask = createMaskForLayer(pick(allowed));
+    if (L.mask){ L.mask.vx = rand(-10,10); L.mask.vy = rand(-10,10); }
+
+    adaptMasksToDepthScale();
+    state.nextClipIndex = (state.nextClipIndex + 1);
+    draw();
+  });
+
+  // Spread masks outward
+  btnSpread.addEventListener('click', () => {
+    if(!state.layers.length) return;
+    const cx = state.frame.w/2, cy = state.frame.h/2;
+    state.layers.forEach((L,i)=>{
+      if(!L.mask) return;
+      const M = L.mask;
+      let ang = Math.atan2(M.cy - cy, M.cx - cx) + (Math.random()*2-1) * (Math.PI/5);
+      const n = Math.max(1, state.layers.length-1);
+      const depthFactor = i / n;
+      const basePush = Math.hypot(M.cx - cx, M.cy - cy);
+      const dist = clamp(basePush * (1.15 + Math.random()*0.6) + (Math.random()*40-20) + depthFactor*40, 20, Math.max(state.frame.w, state.frame.h));
+      const targetX = cx + Math.cos(ang)*dist + (Math.random()*18-9);
+      const targetY = cy + Math.sin(ang)*dist + (Math.random()*18-9);
+      const R = maskExtent(M);
+      M.cx = clamp(targetX, R, state.frame.w - R);
+      M.cy = clamp(targetY, R, state.frame.h - R);
+    });
+    draw();
+  });
+
+  // Tight: pull masks toward centroid
+  btnTight.addEventListener('click', ()=>{
+    const masks = state.layers.map(L=>L.mask).filter(Boolean);
+    if(!masks.length) return;
+    const centroid = masks.reduce((acc,M)=>({x:acc.x+M.cx, y:acc.y+M.cy}), {x:0,y:0});
+    centroid.x /= masks.length; centroid.y /= masks.length;
+
+    masks.forEach(M=>{
+      const vx = centroid.x - M.cx, vy = centroid.y - M.cy;
+      const d = Math.hypot(vx, vy) || 1;
+      let ang = Math.atan2(vy, vx) + (Math.random()*2-1)*(Math.PI/9);
+      const step = d * (0.15 + Math.random()*0.30);
+      const R = maskExtent(M);
+      const nx = M.cx + Math.cos(ang)*step;
+      const ny = M.cy + Math.sin(ang)*step;
+      M.cx = clamp(nx, R, state.frame.w - R);
+      M.cy = clamp(ny, R, state.frame.h - R);
+    });
+    draw();
+  });
+
+  // Perspective: tiny→normal per-mask extra scale
+  btnPerspective.addEventListener('click', ()=>{
+    state.layers.forEach(L=>{ if(L.mask) L.mask.extraScale = rand(0.25, 1.0); });
+    adaptMasksToDepthScale();
+    draw();
+  });
+
+  // Random: shuffle order + randomize image positions (cover bounds)
+  btnRandom.addEventListener('click', () => {
+    if(!state.layers.length) return;
+    shuffleInPlace(state.layers);
+    state.layers.forEach(L => {
+      const im = state.images[L.imageIndex];
+      const dw = im.w*L.scale, dh = im.h*L.scale;
+      const minX = Math.min(0, state.frame.w - dw);
+      const maxX = 0;
+      const minY = Math.min(0, state.frame.h - dh);
+      const maxY = 0;
+      L.offsetX = rand(minX, maxX);
+      L.offsetY = rand(minY, maxY);
+    });
+    adaptMasksToDepthScale();
+    draw();
+  });
+
+  // Chaos: randomize image positions and rotation, keep ≥50% visible (approx)
+  btnChaos.addEventListener('click', ()=>{
+    if(!state.layers.length) return;
+    state.layers.forEach(L=>{
+      const im = state.images[L.imageIndex];
+      const dw = im.w*L.scale, dh = im.h*L.scale;
+      const minX = -0.5*dw, maxX = state.frame.w - 0.5*dw;
+      const minY = -0.5*dh, maxY = state.frame.h - 0.5*dh;
+      const tx = rand(minX, maxX), ty = rand(minY, maxY);
+      const blend = rand(0.35, 1.0);
+      L.offsetX = L.offsetX + (tx - L.offsetX)*blend;
+      L.offsetY = L.offsetY + (ty - L.offsetY)*blend;
+      L.rotation = rand(-Math.PI, Math.PI);
+    });
+    draw();
+  });
+
+  // DANCE toggle
+  btnDance.addEventListener('click', ()=>{
+    const on = btnDance.getAttribute('aria-pressed') === 'true';
+    const next = !on;
+    btnDance.setAttribute('aria-pressed', String(next));
+    state.dancing = next;
+    if(next){
+      seedDanceVelocities();
+      state.lastTs = performance.now();
+      requestAnimationFrame(stepDance);
+    }
+  });
+
+  // Reset to post-import baseline
+  btnReset.addEventListener('click', ()=>{
+    if(!state.baseline) return;
+    restoreBaseline();
+    draw();
+  });
+
+  // Depth slider (0..400 → intensity 0..4)
+  depthSlider.addEventListener('input', () => {
+    state.depthIntensity = (+depthSlider.value) / 100;
+    adaptMasksToDepthScale();
+    draw();
+  });
+
+  // Export (max resolution without upscaling any source; show spinner during save)
+  btnExport.addEventListener('click', async ()=>{
+    if(!state.layers.length) return;
+    btnExport.disabled = true;
+    exportOverlay.classList.add('show');
+    try {
+      const blob = await exportJpegOptimal();
+      if(blob){
+        const a = document.createElement('a');
+        const ts = new Date(); const pad = n => String(n).padStart(2,'0');
+        const name = `build-export_${ts.getFullYear()}-${pad(ts.getMonth()+1)}-${pad(ts.getDate())}_${pad(ts.getHours())}-${pad(ts.getMinutes())}-${pad(ts.getSeconds())}.jpg`;
+        a.download = name; a.href = URL.createObjectURL(blob); a.click(); URL.revokeObjectURL(a.href);
+      }
+    } finally {
+      exportOverlay.classList.remove('show');
+      btnExport.disabled = false;
+    }
+  });
+
+  // Boot
+  resizeCanvasToFrame();
+  buildMaskToggles();
+  updateUiAvailability();
+  draw();
+
+  /* =========================================================
+  =  IMAGE LOADING WITH PROGRESS
+  ======================================================== */
+  async function loadImagesWithProgress(files){
+    loadProgress.classList.add('show');
+    setLoadProgress(0);
+    const out = [];
+    for(let i=0;i<files.length;i++){
+      const item = await loadOne(files[i]);
+      out.push(item);
+      setLoadProgress((i+1)/files.length);
+    }
+    setTimeout(()=> loadProgress.classList.remove('show'), 250);
+    return out;
+  }
+  function setLoadProgress(f){
+    const pct = Math.max(0, Math.min(100, Math.round(f*100)));
+    loadBar.style.width = pct + '%';
+    loadPct.textContent = pct + '%';
+  }
+  function loadOne(f){
+    return new Promise((resolve, reject)=>{
+      const fr = new FileReader();
+      fr.onload = () => {
+        const img = new Image();
+        img.onload = () => resolve({img, w:img.naturalWidth, h:img.naturalHeight});
+        img.onerror = reject;
+        img.src = fr.result;
+      };
+      fr.onerror = reject;
+      fr.readAsDataURL(f);
+    });
+  }
+
+  /* =========================================================
+  =  DANCE LOOP
+  ======================================================== */
+  function seedDanceVelocities(){
+    const imgSpeed = 24;  // px/sec
+    const mskSpeed = 28;  // px/sec
+    state.layers.forEach(L=>{
+      const a = rand(0, Math.PI*2);
+      L.vx = Math.cos(a)*imgSpeed;
+      L.vy = Math.sin(a)*imgSpeed;
+      if(L.mask){
+        const b = rand(0, Math.PI*2);
+        L.mask.vx = Math.cos(b)*mskSpeed;
+        L.mask.vy = Math.sin(b)*mskSpeed;
+      }
+    });
+  }
+  function stepDance(ts){
+    if(!state.dancing) return;
+    const dt = Math.min(0.05, (ts - state.lastTs)/1000);
+    state.lastTs = ts;
+
+    const W = state.frame.w, H = state.frame.h;
+
+    // Move images within frame (rotation-aware AABB)
+    state.layers.forEach(L=>{
+      const im = state.images[L.imageIndex];
+      const dw = im.w*L.scale, dh = im.h*L.scale;
+      const rot = L.rotation || 0;
+      const halfW = Math.abs(dw*Math.cos(rot))/2 + Math.abs(dh*Math.sin(rot))/2;
+      const halfH = Math.abs(dw*Math.sin(rot))/2 + Math.abs(dh*Math.cos(rot))/2;
+
+      let cx = L.offsetX + dw/2;
+      let cy = L.offsetY + dh/2;
+      cx += (L.vx||0)*dt; cy += (L.vy||0)*dt;
+
+      if(cx < halfW){ cx = halfW; L.vx = Math.abs(L.vx||0); }
+      if(cx > W - halfW){ cx = W - halfW; L.vx = -Math.abs(L.vx||0); }
+      if(cy < halfH){ cy = halfH; L.vy = Math.abs(L.vy||0); }
+      if(cy > H - halfH){ cy = H - halfH; L.vy = -Math.abs(L.vy||0); }
+
+      L.offsetX = cx - dw/2;
+      L.offsetY = cy - dh/2;
+    });
+
+    // Move masks within frame
+    state.layers.forEach(L=>{
+      if(!L.mask) return;
+      const M = L.mask;
+      let cx = M.cx + (M.vx||0)*dt;
+      let cy = M.cy + (M.vy||0)*dt;
+      const R = maskExtent(M);
+
+      if(cx < R){ cx = R; M.vx = Math.abs(M.vx||0); }
+      if(cx > W - R){ cx = W - R; M.vx = -Math.abs(M.vx||0); }
+      if(cy < R){ cy = R; M.vy = Math.abs(M.vy||0); }
+      if(cy > H - R){ cy = H - R; M.vy = -Math.abs(M.vy||0); }
+
+      M.cx = cx; M.cy = cy;
+    });
+
+    draw();
+    requestAnimationFrame(stepDance);
+  }
+
+  /* =========================================================
+  =  DRAW PIPELINE
+  ======================================================== */
+  function draw(){
+    const { w, h } = state.frame;
+
+    // Static background (bottom-most layer, not affected by masks)
+    ctx.save();
+    ctx.fillStyle = state.bgColor;
+    ctx.fillRect(0,0,w,h);
+    ctx.restore();
+
+    overlayEl.style.display = state.layers.length ? 'none' : 'grid';
+
+    // Draw from bottom -> top
+    for(let i=state.layers.length-1; i>=0; i--){
+      const L = state.layers[i];
+      const im = state.images[L.imageIndex];
+      const dw = im.w*L.scale, dh = im.h*L.scale;
+
+      ctx.save();
+      if(L.mask){
+        const P = maskPath(L.mask);
+        ctx.clip(P);
+      }
+      const cx = L.offsetX + dw/2, cy = L.offsetY + dh/2;
+      ctx.translate(cx, cy);
+      ctx.rotate(L.rotation || 0);
+      ctx.drawImage(im.img, -dw/2, -dh/2, dw, dh);
+      ctx.restore();
+    }
+  }
+
+  /* =========================================================
+  =  MASKS: generation, depth scaling, paths, extents
+  ======================================================== */
+  function allowedKinds(){ return MASK_KINDS.filter(k => state.allow[k]); }
+  function pick(arr){ return arr[Math.floor(Math.random()*arr.length)] }
+
+  function createMaskForLayer(kind){
+    const { w, h } = state.frame;
+    const cx = rand(w*0.18, w*0.82);
+    const cy = rand(h*0.18, h*0.82);
+    const rotation = rand(0, Math.PI*2);
+    const baseR = rand(Math.min(w,h)*0.16, Math.min(w,h)*0.38);
+    const aspect = rand(0.6, 1.4);
+
+    /** @type {Mask} */
+    let mask;
+    switch(kind){
+      case 'circle':
+        mask = { kind:'circle', cx, cy, baseR:baseR, r:baseR, extraScale:1 }; break;
+      case 'oval':
+        mask = { kind:'oval', cx, cy, baseRx:baseR, baseRy:baseR*aspect, rx:baseR, ry:baseR*aspect, rotation, extraScale:1 }; break;
+      case 'square':
+        mask = { kind:'square', cx, cy, baseS:baseR*1.6, s:baseR*1.6, rotation, extraScale:1 }; break;
+      case 'rectangle':
+        mask = { kind:'rectangle', cx, cy, baseW:baseR*2*aspect, baseH:baseR*1.2, w:baseR*2*aspect, h:baseR*1.2, rotation, extraScale:1 }; break;
+      case 'triangle':
+        mask = { kind:'triangle', cx, cy, baseRadius:baseR, radius:baseR, sides:3, rotation, extraScale:1 }; break;
+      case 'polygon':
+        mask = { kind:'polygon', cx, cy, baseRadius:baseR, radius:baseR, sides:Math.floor(rand(MIN_POLY_SIDES, MAX_POLY_SIDES+1)), rotation, extraScale:1 }; break;
+      case 'star':
+        mask = { kind:'star', cx, cy, baseRadius:baseR, radius:baseR, points:Math.floor(rand(5,9)), innerRatio:rand(0.35,0.55), rotation, extraScale:1 }; break;
+      case 'heart':
+        mask = { kind:'heart', cx, cy, baseRadius:baseR, radius:baseR, rotation, extraScale:1 }; break;
+      case 'flower':
+        mask = { kind:'flower', cx, cy, baseRadius:baseR, radius:baseR, petals:Math.floor(rand(5,10)), rotation, extraScale:1 }; break;
+      default:
+        mask = { kind:'square', cx, cy, baseS:baseR*1.6, s:baseR*1.6, rotation, extraScale:1 };
+    }
+    mask.vx = rand(-10,10); mask.vy = rand(-10,10);
+    return mask;
+  }
+
+  function applyDepthScaleToMask(mask, layerIndex){
+    const n = state.layers.length;
+    const denom = Math.max(1, n-1);
+    const depthFactor = layerIndex / denom; // 0..1
+    const mag = (1.0 + state.depthIntensity * depthFactor) * (mask.extraScale || 1);
+
+    switch(mask.kind){
+      case 'circle':   mask.r  = (mask.baseR||80) * mag; break;
+      case 'oval':     mask.rx = (mask.baseRx||80) * mag; mask.ry = (mask.baseRy||60) * mag; break;
+      case 'square':   mask.s  = (mask.baseS||120) * mag; break;
+      case 'rectangle':mask.w  = (mask.baseW||160) * mag; mask.h = (mask.baseH||110) * mag; break;
+      case 'triangle':
+      case 'polygon':
+      case 'star':
+      case 'heart':
+      case 'flower':
+        mask.radius = (mask.baseRadius||100) * mag; break;
+    }
+  }
+  function adaptMasksToDepthScale(){
+    for(let i=0;i<state.layers.length;i++){
+      const L = state.layers[i];
+      if(L.mask) applyDepthScaleToMask(L.mask, i);
+    }
+  }
+
+  function maskPath(mask){
+    const p = new Path2D();
+    switch(mask.kind){
+      case 'circle': { p.ellipse(mask.cx, mask.cy, mask.r, mask.r, 0, 0, Math.PI*2); break; }
+      case 'oval':   { appendEllipse(p, mask.cx, mask.cy, mask.rx, mask.ry, mask.rotation||0); break; }
+      case 'square': { appendRotRect(p, mask.cx, mask.cy, mask.s, mask.s, mask.rotation||0); break; }
+      case 'rectangle': { appendRotRect(p, mask.cx, mask.cy, mask.w, mask.h, mask.rotation||0); break; }
+      case 'triangle': { appendRegularPolygon(p, mask.cx, mask.cy, mask.radius, 3, mask.rotation||0); break; }
+      case 'polygon': { appendRegularPolygon(p, mask.cx, mask.cy, mask.radius, mask.sides, mask.rotation||0); break; }
+      case 'star': { appendStar(p, mask.cx, mask.cy, mask.radius, mask.innerRatio||0.5, mask.points||5, mask.rotation||0); break; }
+      case 'heart': { appendHeart(p, mask.cx, mask.cy, mask.radius, mask.rotation||0); break; }
+      case 'flower': { appendFlower(p, mask.cx, mask.cy, mask.radius, mask.petals||6, mask.rotation||0); break; }
+    }
+    return p;
+  }
+
+  // Approx extent radius for boundary clamping
+  function maskExtent(m){
+    switch(m.kind){
+      case 'circle': return m.r;
+      case 'oval':   return Math.max(m.rx, m.ry);
+      case 'square': return (m.s/2) * Math.SQRT2; // rotate-safe
+      case 'rectangle': return Math.hypot(m.w/2, m.h/2);
+      default: return m.radius || 80;
+    }
+  }
+
+  /* -------- Path helpers -------- */
+  function appendRotRect(p, cx, cy, w, h, rot){
+    const hw=w/2, hh=h/2;
+    const pts = [[-hw,-hh],[ hw,-hh],[ hw, hh],[-hw, hh]].map(([x,y])=>{
+      const rx = x*Math.cos(rot) - y*Math.sin(rot);
+      const ry = x*Math.sin(rot) + y*Math.cos(rot);
+      return [cx+rx, cy+ry];
+    });
+    p.moveTo(pts[0][0], pts[0][1]);
+    for(let i=1;i<pts.length;i++) p.lineTo(pts[i][0], pts[i][1]);
+    p.closePath();
+  }
+  function appendRegularPolygon(p, cx, cy, r, sides, rot){
+    const step = (Math.PI*2)/sides;
+    p.moveTo(cx + Math.cos(rot)*r, cy + Math.sin(rot)*r);
+    for(let i=1;i<sides;i++){ const a=rot+i*step; p.lineTo(cx+Math.cos(a)*r, cy+Math.sin(a)*r); }
+    p.closePath();
+  }
+  function appendStar(p, cx, cy, R, innerRatio, points, rot){
+    const step = Math.PI/points;
+    p.moveTo(cx + Math.cos(rot)*R, cy + Math.sin(rot)*R);
+    for(let i=1;i<points*2;i++){
+      const r = (i%2===0) ? R : R*innerRatio;
+      const a = rot + i*step;
+      p.lineTo(cx + Math.cos(a)*r, cy + Math.sin(a)*r);
+    }
+    p.closePath();
+  }
+  function appendFlower(p, cx, cy, R, petals, rot){
+    const steps = 180;
+    for(let i=0;i<=steps;i++){
+      const t = i/steps * Math.PI*2;
+      const r = R * (0.7 + 0.3*Math.sin(petals * t));
+      const a = rot + t;
+      const x = cx + Math.cos(a)*r, y = cy + Math.sin(a)*r;
+      if(i===0) p.moveTo(x,y); else p.lineTo(x,y);
+    }
+    p.closePath();
+  }
+  function appendHeart(p, cx, cy, R, rot){
+    const steps = 200;
+    for(let i=0;i<=steps;i++){
+      const t = i/steps * Math.PI*2;
+      const x = 16 * Math.sin(t)**3;
+      const y = 13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t);
+      const sx = (x/18) * R, sy = (-y/18) * R;
+      const rx = sx*Math.cos(rot) - sy*Math.sin(rot);
+      const ry = sx*Math.sin(rot) + sy*Math.cos(rot);
+      if(i===0) p.moveTo(cx+rx, cy+ry); else p.lineTo(cx+rx, cy+ry);
+    }
+    p.closePath();
+  }
+  function appendEllipse(p, cx, cy, rx, ry, rot){
+    const steps = 120;
+    for(let i=0;i<=steps;i++){
+      const t = i/steps * Math.PI*2;
+      const ex = rx * Math.cos(t), ey = ry * Math.sin(t);
+      const rxp = ex*Math.cos(rot) - ey*Math.sin(rot);
+      const ryp = ex*Math.sin(rot) + ey*Math.cos(rot);
+      const x = cx + rxp, y = cy + ryp;
+      if(i===0) p.moveTo(x,y); else p.lineTo(x,y);
+    }
+    p.closePath();
+  }
+
+  function hitTestTopVisibleMask(x, y){
+    for(let i=state.layers.length-1; i>=0; i--){
+      const L = state.layers[i];
+      if(!L.mask) continue;
+      const path = maskPath(L.mask);
+      if(ctx.isPointInPath(path, x, y)) return i;
+    }
+    return -1;
+  }
+
+  function eventToFrameCoords(ev){
+    const rect = canvas.getBoundingClientRect();
+    const x = (ev.clientX - rect.left) * (state.frame.w / rect.width);
+    const y = (ev.clientY - rect.top)  * (state.frame.h / rect.height);
+    return {x, y};
+  }
+
+  /* =========================================================
+  =  IMAGE INIT (LAYERS)
+  ======================================================== */
+  function initLayersFromImages(loaded){
+    state.images = loaded;
+    state.layers.length = 0;
+
+    for(let i=0;i<loaded.length;i++){
+      const im = loaded[i];
+      const scale = Math.max(state.frame.w / im.w, state.frame.h / im.h); // cover-fit
+      const dispW = im.w * scale;
+      const dispH = im.h * scale;
+      const ox = (state.frame.w - dispW)/2;
+      const oy = (state.frame.h - dispH)/2;
+
+      state.layers.push({
+        imageIndex: i,
+        scale: scale,
+        offsetX: ox,
+        offsetY: oy,
+        rotation: 0,
+        vx: 0, vy: 0,
+        mask: null
+      });
+    }
+  }
+
+  /* =========================================================
+  =  BASELINE (RESET SUPPORT)
+  ======================================================== */
+  function captureBaseline(){
+    state.baseline = {
+      bgColor: state.bgColor,                     // static white
+      depthIntensity: state.depthIntensity,       // 1.0
+      nextClipIndex: 0,
+      allow: {
+        square:true, rectangle:false, polygon:false, triangle:false,
+        star:false, circle:false, oval:false, heart:false, flower:false
+      },
+      layers: state.layers.map(L => ({
+        imageIndex:L.imageIndex,
+        scale:L.scale,
+        offsetX:L.offsetX, offsetY:L.offsetY,
+        rotation:0,
+        vx:0, vy:0,
+        mask:null
+      }))
+    };
+  }
+  function restoreBaseline(){
+    const b = state.baseline; if(!b) return;
+    state.dancing = false;
+    btnDance.setAttribute('aria-pressed','false');
+
+    state.bgColor = b.bgColor;
+    state.depthIntensity = b.depthIntensity;
+    depthSlider.value = String(Math.round(b.depthIntensity*100)); // expected 100
+
+    state.nextClipIndex = b.nextClipIndex;
+    state.allow = {...b.allow};
+
+    state.layers = b.layers.map(L => ({...L}));
+
+    buildMaskToggles();
+    updateUiAvailability();
+    adaptMasksToDepthScale(); // masks are null; safe no-op
+  }
+
+  /* =========================================================
+  =  EXPORT (HI-RES, NO UPSCALING) + SPINNER
+  ======================================================== */
+  function computeOptimalExportScale(){
+    // Choose the largest uniform scale S so that for every layer,
+    // drawn image size (im.w * L.scale * S) <= im.w  and same for height.
+    // Equivalent: S <= 1 / L.scale for each layer => S = min_i (1/L.scale).
+    let S = Infinity;
+    for(const L of state.layers){
+      S = Math.min(S, 1 / L.scale);
+    }
+    // Guard: if no layers, default 1
+    if(!isFinite(S) || S <= 0) S = 1;
+    return S;
+  }
+
+  async function exportJpegOptimal(){
+    const S = computeOptimalExportScale();
+
+    const outW = Math.max(1, Math.floor(state.frame.w * S));
+    const outH = Math.max(1, Math.floor(state.frame.h * S));
+
+    // Offscreen canvas at optimal size (no upscaling of sources)
+    const off = document.createElement('canvas');
+    off.width = outW; off.height = outH;
+    const octx = off.getContext('2d');
+
+    // Work in frame coordinates by scaling the context
+    octx.setTransform(S, 0, 0, S, 0, 0);
+
+    // Static background first
+    octx.fillStyle = state.bgColor;
+    octx.fillRect(0,0,state.frame.w,state.frame.h);
+
+    // Draw bottom -> top
+    for(let i=state.layers.length-1; i>=0; i--){
+      const L = state.layers[i];
+      const im = state.images[L.imageIndex];
+      const dw = im.w*L.scale, dh = im.h*L.scale;
+
+      octx.save();
+      if(L.mask){ octx.clip(maskPath(L.mask)); }
+      const cx = L.offsetX + dw/2, cy = L.offsetY + dh/2;
+      octx.translate(cx, cy);
+      octx.rotate(L.rotation || 0);
+      octx.drawImage(im.img, -dw/2, -dh/2, dw, dh);
+      octx.restore();
+    }
+
+    // Encode with high quality (balanced size)
+    const quality = 0.95;
+    return new Promise(resolve => off.toBlob(resolve, 'image/jpeg', quality));
+  }
+
+  /* =========================================================
+  =  DRAG MASKS
+  ======================================================== */
+  canvas.addEventListener('mousedown', (ev) => {
+    if(!state.layers.length) return;
+    const {x, y} = eventToFrameCoords(ev);
+    const li = hitTestTopVisibleMask(x, y);
+    if(li === -1) return;
+    const L = state.layers[li];
+    if(!L.mask) return;
+    state._drag = { li, dx: x - L.mask.cx, dy: y - L.mask.cy };
+    ev.preventDefault();
+  });
+  window.addEventListener('mousemove', (ev) => {
+    const d = state._drag; if(!d) return;
+    const L = state.layers[d.li]; if(!L || !L.mask) return;
+    const {x, y} = eventToFrameCoords(ev);
+    const M = L.mask;
+    const R = maskExtent(M);
+    M.cx = clamp(x - d.dx, R, state.frame.w - R);
+    M.cy = clamp(y - d.dy, R, state.frame.h - R);
+    draw();
+  });
+  window.addEventListener('mouseup', ()=> state._drag = null);
+  window.addEventListener('mouseleave', ()=> state._drag = null);
+
+  /* =========================================================
+  =  UI HELPERS & UTILS
+  ======================================================== */
+  function updateUiAvailability(){
+    const has = state.hasLoaded && state.layers.length>0;
+    const hasShape = allowedKinds().length>0;
+    btnGo.disabled          = !has || !hasShape;
+    btnSpread.disabled      = !has;
+    btnTight.disabled       = !has;
+    btnPerspective.disabled = !has;
+    btnRandom.disabled      = !has;
+    btnChaos.disabled       = !has;
+    btnDance.disabled       = !has;
+    btnExport.disabled      = !has;
+    btnReset.disabled       = !has;
+  }
+
+  function capitalize(s){ return s.charAt(0).toUpperCase()+s.slice(1); }
+  function clamp(v,lo,hi){ return Math.max(lo, Math.min(hi, v)); }
+  function rand(a,b){ return a + Math.random()*(b-a); }
+  function shuffleInPlace(arr){
+    for(let i=arr.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+})();
+</script>
+</body>
+</html>
